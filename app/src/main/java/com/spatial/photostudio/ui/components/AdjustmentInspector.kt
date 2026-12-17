@@ -10,8 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -25,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.spatial.photostudio.core.model.AdjustmentState
+import com.spatial.photostudio.core.model.CameraAnglePreset
 import com.spatial.photostudio.core.model.ColorPreset
 import com.spatial.photostudio.core.model.EditorTool
 import com.spatial.photostudio.core.model.PresetLibrary
@@ -34,7 +39,7 @@ import com.spatial.photostudio.ui.theme.StudioShapes
 import java.util.Locale
 
 /**
- * Context-sensitive boxy inspector panel housing sliders, toggles, and presets for the selected tool.
+ * Context-sensitive boxy inspector panel housing sliders, category reset, presets, and 3D camera presets.
  */
 @Composable
 fun AdjustmentInspector(
@@ -48,7 +53,6 @@ fun AdjustmentInspector(
     onApplyPreset: (ColorPreset) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Capture snapshot before a drag begins so undo reverts the whole gesture cleanly
     var gestureStartSnapshot by remember(activeTool) { mutableStateOf<AdjustmentState?>(null) }
 
     fun beginDrag() {
@@ -63,13 +67,49 @@ fun AdjustmentInspector(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 128.dp, max = 196.dp)
+            .heightIn(min = 132.dp, max = 208.dp)
             .background(StudioColors.PanelDark)
             .border(1.dp, StudioColors.Border)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        // Inspector header with category reset
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${activeTool.category.uppercase(Locale.US)} / ${activeTool.label.uppercase(Locale.US)}",
+                style = MaterialTheme.typography.titleSmall,
+                color = StudioColors.TextSecondary
+            )
+            if (activeTool != EditorTool.LAYERS_3D) {
+                Row(
+                    modifier = Modifier
+                        .background(StudioColors.PanelElevated, StudioShapes.Micro)
+                        .border(1.dp, StudioColors.Border, StudioShapes.Micro)
+                        .clickable { onAdjustmentChange(true) { it.resetForTool(activeTool) } }
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.RestartAlt,
+                        contentDescription = "Reset ${activeTool.label}",
+                        tint = StudioColors.TextSecondary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "RESET",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioColors.TextSecondary
+                    )
+                }
+            }
+        }
+
         when (activeTool) {
             EditorTool.LIGHT -> {
                 PrecisionSlider("Exposure", adjustments.exposure, -2f..2f, 0f,
@@ -162,6 +202,9 @@ fun AdjustmentInspector(
                 ToggleRow("Enable 3D Relight Rig", adjustments.lightEnabled) { enabled ->
                     onAdjustmentChange(true) { it.copy(lightEnabled = enabled) }
                 }
+                ToggleRow("Show 3D Light Arm Guide", camera.showLightRigGuide) { visible ->
+                    onCameraChange { it.copy(showLightRigGuide = visible) }
+                }
                 PrecisionSlider("Light Intensity", adjustments.lightIntensity, 0f..1.5f, 0f,
                     { v -> beginDrag(); onAdjustmentChange(false) { it.copy(lightIntensity = v) } },
                     ::endDrag, enableHaptics)
@@ -206,6 +249,19 @@ fun AdjustmentInspector(
             }
 
             EditorTool.LAYERS_3D -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    CameraAnglePreset.entries.forEach { preset ->
+                        ActionBoxButton(
+                            label = preset.label,
+                            active = false,
+                            onClick = { onCameraChange { it.withPreset(preset) } },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 ToggleRow("Show Spatial Planes", camera.showDepthLayers) { visible ->
                     onCameraChange { it.copy(showDepthLayers = visible) }
                 }
@@ -296,7 +352,7 @@ private fun ActionBoxButton(
                 shape = StudioShapes.Small
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 8.dp),
+            .padding(vertical = 8.dp, horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

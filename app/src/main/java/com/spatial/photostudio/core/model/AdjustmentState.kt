@@ -56,6 +56,49 @@ data class AdjustmentState(
 ) {
     fun isNeutral(): Boolean = this == Neutral
 
+    fun resetLight(): AdjustmentState = copy(
+        exposure = 0f, brightness = 0f, contrast = 1f,
+        highlights = 0f, shadows = 0f, whites = 0f, blacks = 0f
+    )
+
+    fun resetColor(): AdjustmentState = copy(
+        temperature = 0f, tint = 0f, saturation = 1f, vibrance = 0f, hueShift = 0f
+    )
+
+    fun resetSplitTone(): AdjustmentState = copy(
+        gamma = 1f, splitShadowHue = 220f, splitShadowAmt = 0f,
+        splitHighlightHue = 40f, splitHighlightAmt = 0f
+    )
+
+    fun resetDetail(): AdjustmentState = copy(
+        sharpen = 0f, clarity = 0f, dehaze = 0f, grain = 0f, chromaticAberration = 0f
+    )
+
+    fun resetOptics(): AdjustmentState = copy(
+        vignette = 0f, monochromeMix = 0f
+    )
+
+    fun resetRelight(): AdjustmentState = copy(
+        lightEnabled = true, lightAzimuthDeg = 38f, lightElevationDeg = 48f,
+        lightIntensity = 0f, lightSpecularity = 0.25f, reliefDepth = 0.35f
+    )
+
+    fun resetTransform(): AdjustmentState = copy(
+        rotationDeg = 0f, flipHorizontal = false, flipVertical = false, cropZoom = 1f
+    )
+
+    fun resetForTool(tool: EditorTool): AdjustmentState = when (tool) {
+        EditorTool.LIGHT -> resetLight()
+        EditorTool.COLOR -> resetColor()
+        EditorTool.SPLIT_TONE -> resetSplitTone()
+        EditorTool.DETAIL -> resetDetail()
+        EditorTool.OPTICS -> resetOptics()
+        EditorTool.RELIGHT_3D -> resetRelight()
+        EditorTool.TRANSFORM -> resetTransform()
+        EditorTool.LAYERS_3D -> this
+        EditorTool.PRESETS -> Neutral
+    }
+
     fun clamped(): AdjustmentState = copy(
         exposure = exposure.coerceIn(-2f, 2f),
         brightness = brightness.coerceIn(-1f, 1f),

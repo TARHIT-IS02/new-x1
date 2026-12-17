@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.os.SystemClock
+import android.util.Log
 import com.spatial.photostudio.core.math.Matrix3D
 import com.spatial.photostudio.core.model.AdjustmentState
 import com.spatial.photostudio.core.model.SpatialCameraState
@@ -15,6 +16,7 @@ import javax.microedition.khronos.opengles.GL10
 
 /**
  * OpenGL ES 3.0 renderer powering both 2D pixel-accurate preview and the 3D spatial artboard.
+ * Includes a 3D light direction rig indicator, Z-depth planes, and crash-safe shader init.
  */
 class SpatialSceneRenderer(
     private val onFpsUpdated: (Int) -> Unit = {}
@@ -43,9 +45,9 @@ class SpatialSceneRenderer(
     private val mvMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
 
-    // FPS tracking
     private var frameCount = 0
     private var lastFpsSampleMs = SystemClock.elapsedRealtime()
+    private var initFailed = false
 
     fun setImage(bitmap: Bitmap) {
         pendingBitmap.set(bitmap)
@@ -60,23 +62,27 @@ class SpatialSceneRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        // Minimalist charcoal background (#111214)
         GLES30.glClearColor(0.067f, 0.071f, 0.078f, 1.0f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
-        imageProgram = GLTextureUtils.createProgram(
-            ShaderLibrary.IMAGE_VERTEX_SHADER,
-            ShaderLibrary.IMAGE_FRAGMENT_SHADER
-        )
-        lineProgram = GLTextureUtils.createProgram(
-            ShaderLibrary.LINE_VERTEX_SHADER,
-            ShaderLibrary.LINE_FRAGMENT_SHADER
-        )
-
-        buildGridGeometry()
-        rebuildArtboardQuad(1.6f, 1.0f)
+        try {
+            imageProgram = GLTextureUtils.createProgram(
+                ShaderLibrary.IMAGE_VERTEX_SHADER,
+                ShaderLibrary.IMAGE_FRAGMENT_SHADER
+            )
+            lineProgram = GLTextureUtils.createProgram(
+                ShaderLibrary.LINE_VERTEX_SHADER,
+                ShaderLibrary.LINE_FRAGMENT_SHADER
+            )
+            buildGridGeometry()
+            rebuildArtboardQuad(1.6f, 1.0f)
+            initFailed = false
+        } catch (t: Throwable) {
+            initFailed = true
+            Log.e(TAG, "GL shader initialization failed", t)
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -86,7 +92,8 @@ class SpatialSceneRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        // Upload new texture safely on GL thread if queued
+        if (initFailed) return
+
         val nextBmp = pendingBitmap.getAndSet(null)
         if (nextBmp != null && !nextBmp.isRecycled) {
             imageTextureId = GLTextureUtils.uploadBitmapTexture(nextBmp, imageTextureId)
@@ -126,21 +133,23 @@ class SpatialSceneRenderer(
             Matrix3D.translate(modelMatrix, 0f, cam.artboardElevation, 0f)
         }
 
-        // Draw 3D spatial reference grid floor
         if (cam.mode == ViewportMode.MODE_3D && cam.showGrid) {
             drawSpatialGrid()
         }
 
-        // Draw spatial backing plane + depth guide frames behind the artboard
         if (cam.mode == ViewportMode.MODE_3D && cam.showDepthLayers && imageTextureId != 0) {
             drawDepthPlanes(cam)
         }
 
-        // Draw the GPU-edited photo artboard
         if (imageTextureId != 0) {
             drawArtboard(cam)
             if (cam.showFrameBorder) {
                 drawArtboardBorder(cam)
+            }
+            if (cam.mode == ViewportMode.MODE_3D && cam.showLightRigGuide &&
+                adjustments.lightEnabled && adjustments.lightIntensity > 0.01f
+            ) {
+                drawLightRigVector(cam)
             }
         }
 
@@ -168,7 +177,6 @@ class SpatialSceneRenderer(
         GLES30.glUniform1i(loc(imageProgram, "uSplitMode"), splitActive)
         GLES30.glUniform1f(loc(imageProgram, "uSplitPos"), cam.splitPosition)
 
-        // Tone
         GLES30.glUniform1f(loc(imageProgram, "uExposure"), adj.exposure)
         GLES30.glUniform1f(loc(imageProgram, "uBrightness"), adj.brightness)
         GLES30.glUniform1f(loc(imageProgram, "uContrast"), adj.contrast)
@@ -178,7 +186,6 @@ class SpatialSceneRenderer(
         GLES30.glUniform1f(loc(imageProgram, "uBlacks"), adj.blacks)
         GLES30.glUniform1f(loc(imageProgram, "uGamma"), adj.gamma)
 
-        // Color
         GLES30.glUniform1f(loc(imageProgram, "uTemperature"), adj.temperature)
         GLES30.glUniform1f(loc(imageProgram, "uTint"), adj.tint)
         GLES30.glUniform1f(loc(imageProgram, "uSaturation"), adj.saturation)
@@ -192,7 +199,6 @@ class SpatialSceneRenderer(
         GLES30.glUniform1f(loc(imageProgram, "uSplitHighlightAmt"), adj.splitHighlightAmt)
         GLES30.glUniform1f(loc(imageProgram, "uMonochromeMix"), adj.monochromeMix)
 
-        // Detail & Optics
         GLES30.glUniform1f(loc(imageProgram, "uSharpen"), adj.sharpen)
         GLES30.glUniform1f(loc(imageProgram, "uClarity"), adj.clarity)
         GLES30.glUniform1f(loc(imageProgram, "uDehaze"), adj.dehaze)
@@ -200,7 +206,6 @@ class SpatialSceneRenderer(
         GLES30.glUniform1f(loc(imageProgram, "uVignette"), adj.vignette)
         GLES30.glUniform1f(loc(imageProgram, "uChromaticAberration"), adj.chromaticAberration)
 
-        // 3D Relighting
         val dir = Matrix3D.sphericalToDirection(adj.lightAzimuthDeg, adj.lightElevationDeg)
         GLES30.glUniform1i(loc(imageProgram, "uLightEnabled"), if (adj.lightEnabled) 1 else 0)
         GLES30.glUniform3f(loc(imageProgram, "uLightDir"), dir[0], dir[1], dir[2])
@@ -219,6 +224,34 @@ class SpatialSceneRenderer(
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glDisableVertexAttribArray(0)
         GLES30.glDisableVertexAttribArray(1)
+    }
+
+    private fun drawLightRigVector(cam: SpatialCameraState) {
+        val dir = Matrix3D.sphericalToDirection(
+            adjustments.lightAzimuthDeg,
+            adjustments.lightElevationDeg
+        )
+        val armLen = 1.15f
+        val rigModel = FloatArray(16)
+        Matrix3D.translate(rigModel, 0f, cam.artboardElevation, 0.02f)
+        Matrix3D.multiply(mvMatrix, viewMatrix, rigModel)
+        Matrix3D.multiply(mvpMatrix, projectionMatrix, mvMatrix)
+
+        val lineBuf = GLTextureUtils.createFloatBuffer(
+            floatArrayOf(
+                0f, 0f, 0f,
+                dir[0] * armLen, dir[1] * armLen, dir[2] * armLen
+            )
+        )
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glUniformMatrix4fv(loc(lineProgram, "uMvpMatrix"), 1, false, mvpMatrix, 0)
+        GLES30.glUniform4f(loc(lineProgram, "uColor"), 0.84f, 0.86f, 0.90f, 0.78f)
+        GLES30.glLineWidth(2.4f)
+
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, lineBuf)
+        GLES30.glDrawArrays(GLES30.GL_LINES, 0, 2)
+        GLES30.glDisableVertexAttribArray(0)
     }
 
     private fun drawSpatialGrid() {
@@ -330,10 +363,8 @@ class SpatialSceneRenderer(
         val coords = ArrayList<Float>()
         for (i in 0..divisions) {
             val pos = -size + i * step
-            // Line along Z
             coords.add(pos); coords.add(0f); coords.add(-size)
             coords.add(pos); coords.add(0f); coords.add(size)
-            // Line along X
             coords.add(-size); coords.add(0f); coords.add(pos)
             coords.add(size); coords.add(0f); coords.add(pos)
         }
@@ -354,4 +385,8 @@ class SpatialSceneRenderer(
     }
 
     private fun loc(program: Int, name: String): Int = GLES30.glGetUniformLocation(program, name)
+
+    companion object {
+        private const val TAG = "SpatialSceneRenderer"
+    }
 }

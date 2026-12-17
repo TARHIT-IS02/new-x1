@@ -8,6 +8,19 @@ enum class ViewportMode(val label: String) {
     SPLIT_COMPARE("Split")
 }
 
+enum class CameraAnglePreset(
+    val label: String,
+    val yawDeg: Float,
+    val pitchDeg: Float,
+    val distance: Float
+) {
+    FRONT("Front", 0f, 0f, 2.75f),
+    ISO_34("Iso 3/4", -18f, 12f, 3.25f),
+    TOP_TILT("Top", 0f, 32f, 3.55f),
+    LEFT("Left", -38f, 8f, 3.45f),
+    RIGHT("Right", 38f, 8f, 3.45f)
+}
+
 /**
  * State of the 3D spatial viewport camera and environment.
  */
@@ -23,10 +36,20 @@ data class SpatialCameraState(
     val showGrid: Boolean = true,
     val showFrameBorder: Boolean = true,
     val showDepthLayers: Boolean = true,
-    val splitPosition: Float = 0.5f, // 0..1 before/after divider
+    val showLightRigGuide: Boolean = true,
+    val splitPosition: Float = 0.5f,
     val artboardElevation: Float = 0.18f,
     val layerSpacing: Float = 0.12f
 ) {
+    fun withPreset(preset: CameraAnglePreset): SpatialCameraState = copy(
+        mode = ViewportMode.MODE_3D,
+        yawDeg = preset.yawDeg,
+        pitchDeg = preset.pitchDeg,
+        distance = preset.distance,
+        panX = 0f,
+        panY = 0f
+    ).clamped()
+
     fun clamped(): SpatialCameraState = copy(
         yawDeg = yawDeg.coerceIn(-85f, 85f),
         pitchDeg = pitchDeg.coerceIn(-75f, 75f),
@@ -76,7 +99,7 @@ enum class ExportFormat(
 data class ExportConfig(
     val format: ExportFormat = ExportFormat.PNG,
     val quality: Int = 96,
-    val scaleFactor: Float = 1.0f, // 1.0 = original native resolution
+    val scaleFactor: Float = 1.0f,
     val preserveOriginalResolution: Boolean = true,
     val filenamePrefix: String = "SPATIAL_EDIT"
 )
@@ -93,17 +116,8 @@ data class AppSettings(
     val hapticFeedback: Boolean = true,
     val autoResetCameraOn2D: Boolean = true
 ) {
-    /**
-     * Returns visible tools sorted according to the user's manual order.
-     */
-    fun visibleTools(): List<EditorTool> {
-        val ordered = orderedTools()
-        return ordered.filterNot { it.id in hiddenToolIds }
-    }
+    fun visibleTools(): List<EditorTool> = orderedTools().filterNot { it.id in hiddenToolIds }
 
-    /**
-     * Returns all tools in the user's custom order, appending any missing enum entries cleanly.
-     */
     fun orderedTools(): List<EditorTool> {
         val mapped = toolOrderIds.mapNotNull { EditorTool.fromId(it) }.distinct()
         val missing = EditorTool.defaultOrder.filterNot { it in mapped }

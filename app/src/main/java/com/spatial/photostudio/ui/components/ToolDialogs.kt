@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -43,6 +45,7 @@ fun ExportDialog(
     var quality by remember { mutableIntStateOf(96) }
     var preserveOriginal by remember { mutableStateOf(true) }
     var scaleFactor by remember { mutableFloatStateOf(1.0f) }
+    var filenamePrefix by remember { mutableStateOf("SPATIAL_EDIT") }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -59,7 +62,25 @@ fun ExportDialog(
                 color = StudioColors.TextPrimary
             )
 
-            // Format selector grid
+            OutlinedTextField(
+                value = filenamePrefix,
+                onValueChange = { raw ->
+                    filenamePrefix = raw.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(32)
+                },
+                label = { Text("Filename Prefix", style = MaterialTheme.typography.bodySmall) },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = StudioColors.Accent,
+                    unfocusedBorderColor = StudioColors.Border,
+                    focusedTextColor = StudioColors.TextPrimary,
+                    unfocusedTextColor = StudioColors.TextPrimary,
+                    focusedLabelColor = StudioColors.Accent,
+                    unfocusedLabelColor = StudioColors.TextSecondary,
+                    cursorColor = StudioColors.Accent
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "FORMAT",
@@ -161,7 +182,8 @@ fun ExportDialog(
                                 format = selectedFormat,
                                 quality = quality,
                                 scaleFactor = scaleFactor,
-                                preserveOriginalResolution = preserveOriginal
+                                preserveOriginalResolution = preserveOriginal,
+                                filenamePrefix = filenamePrefix.ifBlank { "SPATIAL_EDIT" }
                             )
                         )
                     },
