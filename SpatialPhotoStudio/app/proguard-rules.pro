@@ -1,0 +1,2 @@
+-keep class com.spatial.photostudio.core.model.** { *; }
+-dontwarn android.opengl.**
